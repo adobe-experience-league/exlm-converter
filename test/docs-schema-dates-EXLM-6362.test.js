@@ -145,4 +145,26 @@ describe('EXLM-6362 docs schema dates', () => {
     assert.equal(metas.publishedTime, '2026-07-17T20:29:10.000Z');
     assert.equal(metas.lastUpdate, '2026-08-18T15:25:30.153Z');
   });
+
+  it('docsDateMetasFromArticleSearch also reads FullMeta when frontmatter lacks dates', () => {
+    const metas = docsDateMetasFromArticleSearch(
+      {
+        data: {
+          path: DOCS_PATH,
+          git: {
+            created: '2026-07-17T20:29:13.000Z',
+            updated: '2026-08-18T15:25:30.153Z',
+          },
+          frontmatter: { title: 'KCS' },
+          FullMeta: {
+            'article-created-date': '6/26/2026 5:25:55 PM',
+            'article-published-date': '7/17/2026 8:29:10 PM',
+          },
+        },
+      },
+      DOCS_PATH,
+    );
+    assert.equal(metas.createdTime, '2026-06-26T17:25:55.000Z');
+    assert.equal(metas.publishedTime, '2026-07-17T20:29:10.000Z');
+  });
 });

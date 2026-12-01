@@ -101,14 +101,19 @@ export const createMetaData = (
     .filter((key) => data[key])
     .map((key) => ({ name: key.toLowerCase(), content: data[key] }));
 
-  // EXLM-6362 / EXLM-6191-1: docs schema dates from KCS front matter + git.
-  // Upsert via setMetadata so FullMeta cannot duplicate / clobber the tags.
-  const docsDateMetas = resolveDocsDateMetas({
-    git: data?.git,
-    frontmatter: data?.frontmatter,
-    fullMeta: fullMetadata,
-  });
-  applyDocsDateMetas(document, docsDateMetas);
+  // EXLM-6362 / EXLM-6191-1: docs article schema dates from KCS + git only.
+  // Gate to DOC_ARTICLE so playlist/landing createMetaData callers stay untouched.
+  const applyDocsDates = pageType === DOCPAGETYPE.DOC_ARTICLE;
+  const docsDateMetas = applyDocsDates
+    ? resolveDocsDateMetas({
+        git: data?.git,
+        frontmatter: data?.frontmatter,
+        fullMeta: fullMetadata,
+      })
+    : { createdTime: '', publishedTime: '', lastUpdate: '' };
+  if (applyDocsDates) {
+    applyDocsDateMetas(document, docsDateMetas);
+  }
 
   if (fullMetadata.solution) {
     metaProperties.push({
@@ -141,9 +146,19 @@ export const createMetaData = (
 
   // Dynamic Metadata from API
   Object.entries(fullMetadata).forEach(([key, value]) => {
-    if (key === 'created-time' && docsDateMetas.createdTime) return;
-    if (key === 'published-time' && docsDateMetas.publishedTime) return;
-    if (key === 'last-update' && docsDateMetas.lastUpdate) return;
+    if (applyDocsDates && key === 'created-time' && docsDateMetas.createdTime) {
+      return;
+    }
+    if (
+      applyDocsDates &&
+      key === 'published-time' &&
+      docsDateMetas.publishedTime
+    ) {
+      return;
+    }
+    if (applyDocsDates && key === 'last-update' && docsDateMetas.lastUpdate) {
+      return;
+    }
     const metaTag = document.createElement('meta');
     metaTag.setAttribute('name', key);
 

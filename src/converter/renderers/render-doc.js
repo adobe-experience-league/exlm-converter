@@ -61,6 +61,8 @@ export const docsDateMetasFromArticleSearch = (payload, path = '') => {
   return resolveDocsDateMetas({
     git: item.git,
     frontmatter: item.frontmatter,
+    // Parity with V1 createMetaData — some payloads keep dates on FullMeta.
+    fullMeta: item.FullMeta || item.fullMeta || item.meta,
   });
 };
 
