@@ -44,6 +44,10 @@ const publishPath = async (path, mode) => {
       console.error(
         `[Error] [${mode}] [Response Code: ${response.status}]: ${path}`,
       );
+      ['x-error', 'x-error-code', 'x-invocation-id'].forEach((header) => {
+        const value = response.headers.get(header);
+        if (value) console.error(`${header}: ${value}`);
+      });
       console.error(`Reponse text: \n${await response.text()}`);
     }
   } catch (err) {
