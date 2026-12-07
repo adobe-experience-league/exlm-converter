@@ -10,10 +10,16 @@ import {
 } from '../modules/utils/path-match-utils.js';
 import { createDefaultExlClientV2 } from '../modules/ExlClientV2.js';
 import { paramMemoryStore } from '../modules/utils/param-memory-store.js';
-import { setMetadata } from '../modules/utils/dom-utils.js';
 import { isHTML } from '../modules/utils/media-utils.js';
+import {
+  applyDocsDateMetas,
+  resolveDocsDateMetas,
+  toCreatedTimeMeta,
+  toSchemaTimeMeta,
+} from '../modules/utils/docs-schema-dates.js';
 
 export const aioLogger = Logger('render-doc');
+export { toCreatedTimeMeta, toSchemaTimeMeta };
 
 const normalizeArticlePath = (value = '') =>
   String(value || '').replace(/\/+$/, '');
@@ -36,21 +42,28 @@ export const articleFromSearchPayload = (payload, path = '') => {
   return data || null;
 };
 
-/** Normalize create timestamps the same way as AEM jcr:created (UTC ISO). */
-export const toCreatedTimeMeta = (value) => {
-  if (!value) return '';
-  const raw = String(value);
-  const date =
-    raw.endsWith('Z') || /[+-]\d{2}:\d{2}$/.test(raw)
-      ? new Date(raw)
-      : new Date(`${raw}Z`);
-  return Number.isNaN(date.getTime()) ? '' : date.toISOString();
-};
-
 /** Pull git.created from articles/search JSON (object or list payload). */
 export const gitCreatedFromArticleSearch = (payload, path = '') => {
   const item = articleFromSearchPayload(payload, path);
-  return toCreatedTimeMeta(item?.git?.created);
+  return toSchemaTimeMeta(item?.git?.created);
+};
+
+/**
+ * EXLM-6362: created / published / last-update metas from V2 article JSON.
+ * @param {object} payload
+ * @param {string} path
+ */
+export const docsDateMetasFromArticleSearch = (payload, path = '') => {
+  const item = articleFromSearchPayload(payload, path);
+  if (!item) {
+    return { createdTime: '', publishedTime: '', lastUpdate: '' };
+  }
+  return resolveDocsDateMetas({
+    git: item.git,
+    frontmatter: item.frontmatter,
+    // Parity with V1 createMetaData — some payloads keep dates on FullMeta.
+    fullMeta: item.FullMeta || item.fullMeta || item.meta,
+  });
 };
 
 /** HTML body from articles/search JSON transformedContent (text/html). */
@@ -64,10 +77,12 @@ export const htmlFromArticleSearch = (payload, path = '') => {
   return htmlBlock?.raw ? String(htmlBlock.raw) : '';
 };
 
-const withCreatedTimeMeta = (html, gitCreated) => {
-  if (!gitCreated) return html;
+const withDocsDateMetas = (html, metas) => {
+  if (!metas?.createdTime && !metas?.publishedTime && !metas?.lastUpdate) {
+    return html;
+  }
   const dom = new jsdom.JSDOM(html);
-  setMetadata(dom.window.document, 'created-time', gitCreated);
+  applyDocsDateMetas(dom.window.document, metas);
   return dom.serialize();
 };
 
@@ -121,10 +136,14 @@ async function renderDocV2({ path, lang, authorization }) {
     },
   };
 
-  let gitCreated = '';
+  let docsDateMetas = {
+    createdTime: '',
+    publishedTime: '',
+    lastUpdate: '',
+  };
   let htmlFromJson = '';
 
-  // Prefer one JSON fetch: HTML in transformedContent + git.created for schema.
+  // Prefer one JSON fetch: HTML + create/publish/update metas for schema.
   try {
     const docJsonResponse = await defaultExlClientv2.getArticleJsonByPath(
       path,
@@ -133,7 +152,7 @@ async function renderDocV2({ path, lang, authorization }) {
     );
     if (docJsonResponse.ok) {
       const payload = await docJsonResponse.json();
-      gitCreated = gitCreatedFromArticleSearch(payload, path);
+      docsDateMetas = docsDateMetasFromArticleSearch(payload, path);
       htmlFromJson = htmlFromArticleSearch(payload, path);
     }
   } catch (error) {
@@ -141,7 +160,7 @@ async function renderDocV2({ path, lang, authorization }) {
   }
 
   if (htmlFromJson) {
-    const html = withCreatedTimeMeta(htmlFromJson, gitCreated);
+    const html = withDocsDateMetas(htmlFromJson, docsDateMetas);
     return {
       body: html,
       headers: {
@@ -171,8 +190,8 @@ async function renderDocV2({ path, lang, authorization }) {
     };
   }
 
-  // Keep git.created from the JSON attempt when falling back to HTML Accept.
-  const html = withCreatedTimeMeta(await docHtmlResponse.text(), gitCreated);
+  // Keep date metas from the JSON attempt when falling back to HTML Accept.
+  const html = withDocsDateMetas(await docHtmlResponse.text(), docsDateMetas);
   return {
     body: html,
     headers: {
