@@ -1,4 +1,4 @@
-import { dirname, join, relative } from 'path';
+import { dirname, join, relative, sep } from 'path';
 import { fileURLToPath } from 'url';
 import readdirRecursive from './fs-util.js';
 import publish from './franklin-util.js';
@@ -64,7 +64,12 @@ const files = await readdirRecursive(FRAGMENTS_PATH);
 
 const pathsToPublish = files
   .filter((file) => file.endsWith('.html'))
-  .map((file) => relative(SRC_PATH, file));
+  .map((file) =>
+    relative(SRC_PATH, file)
+      .split(sep)
+      .join('/')
+      .replace(/\.html$/, ''),
+  );
 
 const delay = (ms) =>
   new Promise((resolve) => {
