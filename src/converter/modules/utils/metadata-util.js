@@ -1,6 +1,9 @@
 import yaml from 'js-yaml';
 import { DOCPAGETYPE } from '../../../common/utils/doc-page-types.js';
-import { setMetadata } from './dom-utils.js';
+import {
+  applyDocsDateMetas,
+  resolveDocsDateMetas,
+} from './docs-schema-dates.js';
 
 /**
  * Generates an SEO-friendly string by combining input arguments.
@@ -98,20 +101,18 @@ export const createMetaData = (
     .filter((key) => data[key])
     .map((key) => ({ name: key.toLowerCase(), content: data[key] }));
 
-  // Docs create day for schema.org dateCreated (git history, not AEM jcr).
-  // Upsert via setMetadata so FullMeta cannot duplicate the tag.
-  const gitCreatedRaw = data?.git?.created;
-  let gitCreated = '';
-  if (gitCreatedRaw) {
-    const raw = String(gitCreatedRaw);
-    const createdDate =
-      raw.endsWith('Z') || /[+-]\d{2}:\d{2}$/.test(raw)
-        ? new Date(raw)
-        : new Date(`${raw}Z`);
-    if (!Number.isNaN(createdDate.getTime())) {
-      gitCreated = createdDate.toISOString();
-      setMetadata(document, 'created-time', gitCreated);
-    }
+  // EXLM-6362 / EXLM-6191-1: docs article schema dates from KCS + git only.
+  // Gate to DOC_ARTICLE so playlist/landing createMetaData callers stay untouched.
+  const applyDocsDates = pageType === DOCPAGETYPE.DOC_ARTICLE;
+  const docsDateMetas = applyDocsDates
+    ? resolveDocsDateMetas({
+        git: data?.git,
+        frontmatter: data?.frontmatter,
+        fullMeta: fullMetadata,
+      })
+    : { createdTime: '', publishedTime: '', lastUpdate: '' };
+  if (applyDocsDates) {
+    applyDocsDateMetas(document, docsDateMetas);
   }
 
   if (fullMetadata.solution) {
@@ -125,8 +126,9 @@ export const createMetaData = (
   }
 
   if (
-    !fullMetadata['last-update'] ||
-    Number.isNaN(new Date(fullMetadata['last-update']).getTime())
+    !docsDateMetas.lastUpdate &&
+    (!fullMetadata['last-update'] ||
+      Number.isNaN(new Date(fullMetadata['last-update']).getTime()))
   ) {
     metaProperties.push({
       name: 'last-update',
@@ -144,7 +146,19 @@ export const createMetaData = (
 
   // Dynamic Metadata from API
   Object.entries(fullMetadata).forEach(([key, value]) => {
-    if (key === 'created-time' && gitCreated) return;
+    if (applyDocsDates && key === 'created-time' && docsDateMetas.createdTime) {
+      return;
+    }
+    if (
+      applyDocsDates &&
+      key === 'published-time' &&
+      docsDateMetas.publishedTime
+    ) {
+      return;
+    }
+    if (applyDocsDates && key === 'last-update' && docsDateMetas.lastUpdate) {
+      return;
+    }
     const metaTag = document.createElement('meta');
     metaTag.setAttribute('name', key);
 
